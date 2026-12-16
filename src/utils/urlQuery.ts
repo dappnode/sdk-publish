@@ -43,3 +43,28 @@ export const replaceUrlQuery = (obj: { [key: string]: string }) => {
     `${pathname}${query ? `?${query}` : ""}${hash}`,
   );
 };
+
+/** URL param with the address of the Safe to propose the publish tx to */
+export const SAFE_URL_PARAM = "s";
+
+// Query of the page as first loaded. Signing rewrites the query with
+// replaceUrlQuery, which drops the params it does not know, such as s.
+const initialUrlQuery =
+  typeof window === "undefined" ? "" : window.location.search;
+
+/** Safe address in the URL (param s), or in the URL first loaded */
+export const getSafeAddressUrlParam = (): string =>
+  new URLSearchParams(window.location.search).get(SAFE_URL_PARAM) ||
+  new URLSearchParams(initialUrlQuery).get(SAFE_URL_PARAM) ||
+  "";
+
+/**
+ * Sets one URL param of the current page, keeping the others, without
+ * reloading it. An empty value removes the param.
+ */
+export const setUrlQueryParam = (key: string, value: string) => {
+  const query = new URLSearchParams(window.location.search);
+  if (value) query.set(key, value);
+  else query.delete(key);
+  replaceUrlQuery(Object.fromEntries(query.entries()));
+};

@@ -3,7 +3,13 @@ import dappnodeLogo from "img/dappnode-logo-only.png";
 import { Link } from "react-router-dom";
 import { useWallet } from "wallet/useWallet";
 import { useAppKit } from "@reown/appkit/react";
-import { readPropagationApiKey, writePropagationApiKey } from "settings";
+import {
+  readPropagationApiKey,
+  readStoredSafeApiKey,
+  BUILT_IN_SAFE_API_KEY,
+  writePropagationApiKey,
+  writeSafeApiKey,
+} from "settings";
 
 export default function Header() {
   const { open } = useAppKit();
@@ -11,6 +17,7 @@ export default function Header() {
 
   const [showApiKeyPopup, setShowApiKeyPopup] = useState(false);
   const [apiKey, setApiKey] = useState(readPropagationApiKey());
+  const [safeApiKey, setSafeApiKey] = useState(readStoredSafeApiKey());
   const popupRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -27,6 +34,7 @@ export default function Header() {
 
   function saveApiKey() {
     writePropagationApiKey(apiKey);
+    writeSafeApiKey(safeApiKey);
     setShowApiKeyPopup(false);
   }
 
@@ -59,10 +67,10 @@ export default function Header() {
             <button
               className="flex items-center justify-center rounded-2xl border border-text-purple/30 px-3 py-1.5 text-sm text-text-purple transition-all hover:bg-purple-50"
               onClick={() => setShowApiKeyPopup(!showApiKeyPopup)}
-              title="Propagation API Key"
+              title="Propagation and Safe API keys"
             >
               🔑 API Key
-              {apiKey && (
+              {(apiKey || safeApiKey) && (
                 <span className="ml-1.5 h-2 w-2 rounded-full bg-success-green" />
               )}
             </button>
@@ -83,12 +91,44 @@ export default function Header() {
                   onChange={(e) => setApiKey(e.target.value)}
                   onKeyDown={(e) => e.key === "Enter" && saveApiKey()}
                 />
+                <p className="mb-1 mt-4 text-sm font-medium text-text-purple">
+                  Safe API Key
+                </p>
+                <p className="mb-3 text-xs text-gray-500">
+                  Needed to propose the publish transaction to a Safe. Get one
+                  in the{" "}
+                  <a
+                    href="https://developer.safe.global"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-text-purple underline"
+                  >
+                    Safe developer dashboard
+                  </a>
+                  . Persists across sessions.
+                  {BUILT_IN_SAFE_API_KEY &&
+                    " Optional: when empty, a shared built-in key is used. Set your own if proposing fails with a rate limit error."}
+                </p>
+                <input
+                  className="w-full rounded-xl bg-background-color p-2 text-sm focus:outline-focused-purple"
+                  type="password"
+                  placeholder={
+                    BUILT_IN_SAFE_API_KEY
+                      ? "Using the built-in Safe API key"
+                      : "Enter Safe API key"
+                  }
+                  value={safeApiKey}
+                  onChange={(e) => setSafeApiKey(e.target.value)}
+                  onKeyDown={(e) => e.key === "Enter" && saveApiKey()}
+                />
                 <div className="mt-3 flex justify-end gap-2">
                   <button
                     className="rounded-lg px-3 py-1 text-xs text-gray-500 hover:bg-gray-100"
                     onClick={() => {
                       setApiKey("");
                       writePropagationApiKey("");
+                      setSafeApiKey("");
+                      writeSafeApiKey("");
                       setShowApiKeyPopup(false);
                     }}
                   >

@@ -34,6 +34,7 @@ jobs:
       - name: Build
         env:
           REACT_APP_REOWN_PROJECT_ID: ${{ vars.REACT_APP_REOWN_PROJECT_ID }}
+          REACT_APP_SAFE_API_KEY: ${{ secrets.REACT_APP_SAFE_API_KEY }}
         run: yarn build
 
       - name: Deploy

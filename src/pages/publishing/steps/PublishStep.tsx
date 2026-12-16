@@ -13,6 +13,7 @@ import { LoadingView } from "components/LoadingView";
 import Button from "components/Button";
 import CopyButton from "components/CopyButton";
 import ReleaseDetailsList from "components/ReleaseDetailsList";
+import ProposeToSafe from "pages/publishing/steps/ProposeToSafe";
 import { apmRepoIsAllowed } from "utils/apmRepoIsAllowed";
 import { buildPublishTx, executePublishTx } from "utils/executePublishTx";
 import {
@@ -351,6 +352,25 @@ export default function PublishStep({
           </>
         )}
       </details>
+
+      {tx.result && isContract === false && (
+        <ProposeToSafe
+          tx={tx.result}
+          dnpName={dnpName}
+          safeCandidates={[
+            ...(holders ?? [])
+              .filter((holder) => holder.isContract)
+              .map((holder) => holder.address),
+            ...(safeDetection.status === "done" && safeDetection.devIsContract
+              ? [developerAddress]
+              : []),
+          ]}
+          onProposed={(result) => {
+            setPublishReqStatus({ result });
+            setStepper((prevState) => prevState + 1);
+          }}
+        />
+      )}
 
       {publishReqStatus.error && (
         <div className="text-sm text-error-red">
