@@ -26,3 +26,20 @@ export const stringifyUrlQuery = (obj: { [key: string]: string }) =>
   Object.keys(obj)
     .map((key) => `${key}=${encodeURIComponent(obj[key])}`)
     .join("&");
+
+/**
+ * Replaces the URL query of the current page without reloading it, so the link
+ * can be shared. Empty values are left out.
+ * @param obj
+ */
+export const replaceUrlQuery = (obj: { [key: string]: string }) => {
+  const query = stringifyUrlQuery(
+    Object.fromEntries(Object.entries(obj).filter(([, value]) => value)),
+  );
+  const { pathname, hash } = window.location;
+  window.history.replaceState(
+    window.history.state,
+    "",
+    `${pathname}${query ? `?${query}` : ""}${hash}`,
+  );
+};

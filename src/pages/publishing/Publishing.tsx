@@ -1,15 +1,25 @@
 import { DEFAULT_IPFS_API, DEFAULT_IPFS_GATEWAY } from "params";
 import React, { useEffect, useState } from "react";
 import { readIpfsApiUrls, readIpfsGatewayUrl } from "settings";
-import { RepoAddresses, RequestStatus } from "types";
+import {
+  PublishTxResult,
+  RepoAddresses,
+  RequestStatus,
+  SignedRelease,
+} from "types";
 import { parseUrlQuery } from "utils/urlQuery";
+import ConnectWalletStep from "components/ConnectWalletStep";
 import IntroductionStep from "pages/publishing/steps/IntroductionStep";
 import IpfsSettingsStep from "pages/publishing/steps/IpfsSettingsStep";
 import ReleaseFormStep from "pages/publishing/steps/ReleaseFormStep";
 import ReleasePublished from "pages/publishing/steps/ReleasePublished";
-import SignAndPublish from "pages/publishing/steps/SignAndPublishStep";
+import SignStep from "pages/publishing/steps/SignStep";
+import PublishStep from "pages/publishing/steps/PublishStep";
+import { useWallet } from "wallet/useWallet";
 
 export function Publishing() {
+  const { isConnected } = useWallet();
+
   const [stepper, setStepper] = useState(0);
 
   //Release states
@@ -20,8 +30,12 @@ export function Publishing() {
 
   const [repoAddresses, setRepoAddresses] = useState<RepoAddresses>();
 
+  // Kept here, not in the steps, so that it survives switching wallets
+  // between the sign and the publish steps
+  const [signedRelease, setSignedRelease] = useState<SignedRelease>();
+
   const [publishReqStatus, setPublishReqStatus] = useState<
-    RequestStatus<string>
+    RequestStatus<PublishTxResult>
   >({});
 
   const [ipfsApiUrls, setIpfsApiUrls] = useState(
@@ -53,8 +67,9 @@ export function Publishing() {
       // 0. Introduction
       // 1. Edit IPFS settings
       // 2. ReleaseDetails check
-      // 3. sign and publish
-      // 4. release published
+      // 3. sign
+      // 4. publish
+      // 5. release published
       case 0:
         return <IntroductionStep setStepper={setStepper} />;
       case 1:
@@ -86,20 +101,31 @@ export function Publishing() {
         );
       case 3:
         return (
-          <SignAndPublish
+          <SignStep
             setStepper={setStepper}
             dnpName={dnpName}
-            devAddress={developerAddress}
             version={version}
             releaseHash={releaseHash}
             developerAddress={developerAddress}
-            publishReqStatus={publishReqStatus}
-            setPublishReqStatus={setPublishReqStatus}
+            signedRelease={signedRelease}
+            setSignedRelease={setSignedRelease}
             ipfsApiUrls={ipfsApiUrls}
             ipfsGatewayUrl={ipfsGatewayUrl}
           />
         );
       case 4:
+        return (
+          <PublishStep
+            setStepper={setStepper}
+            dnpName={dnpName}
+            version={version}
+            developerAddress={developerAddress}
+            signedRelease={signedRelease}
+            publishReqStatus={publishReqStatus}
+            setPublishReqStatus={setPublishReqStatus}
+          />
+        );
+      case 5:
         return (
           <ReleasePublished
             setStepper={setStepper}
@@ -111,6 +137,18 @@ export function Publishing() {
   }
 
   return (
-    <div className="flex h-full flex-col items-center pb-5">{Steps()}</div>
+    <div className="flex h-full flex-col items-center pb-5">
+      {isConnected ? (
+        Steps()
+      ) : (
+        <ConnectWalletStep
+          message={
+            signedRelease
+              ? "The release details and the signed release hash are kept. Connect the account that will publish the release."
+              : undefined
+          }
+        />
+      )}
+    </div>
   );
 }
