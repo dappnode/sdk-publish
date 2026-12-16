@@ -15,10 +15,16 @@ import ReleaseFormStep from "pages/publishing/steps/ReleaseFormStep";
 import ReleasePublished from "pages/publishing/steps/ReleasePublished";
 import SignStep from "pages/publishing/steps/SignStep";
 import PublishStep from "pages/publishing/steps/PublishStep";
+import {
+  useDebouncedValue,
+  usePublishingChecks,
+} from "pages/publishing/publishingChecks";
 import { useWallet } from "wallet/useWallet";
 
+const CHECKS_DEBOUNCE_MS = 600;
+
 export function Publishing() {
-  const { isConnected } = useWallet();
+  const { isConnected, address: account, provider } = useWallet();
 
   const [stepper, setStepper] = useState(0);
 
@@ -44,6 +50,39 @@ export function Publishing() {
   const [ipfsGatewayUrl, setIpfsGatewayUrl] = useState(
     readIpfsGatewayUrl() === "" ? DEFAULT_IPFS_GATEWAY : readIpfsGatewayUrl(),
   );
+
+  // The checks of the sign and publish steps run in the background from the
+  // first steps on, so those steps open with the results. While the form is
+  // being typed in, they wait until a value stops changing
+  const isTyping = stepper < 3;
+  const debouncedDnpName = useDebouncedValue(dnpName, CHECKS_DEBOUNCE_MS);
+  const debouncedDeveloperAddress = useDebouncedValue(
+    developerAddress,
+    CHECKS_DEBOUNCE_MS,
+  );
+  const debouncedReleaseHash = useDebouncedValue(
+    releaseHash,
+    CHECKS_DEBOUNCE_MS,
+  );
+  const debouncedIpfsApiUrls = useDebouncedValue(
+    ipfsApiUrls,
+    CHECKS_DEBOUNCE_MS,
+  );
+  const debouncedIpfsGatewayUrl = useDebouncedValue(
+    ipfsGatewayUrl,
+    CHECKS_DEBOUNCE_MS,
+  );
+  const checks = usePublishingChecks({
+    dnpName: isTyping ? debouncedDnpName : dnpName,
+    version,
+    developerAddress: isTyping ? debouncedDeveloperAddress : developerAddress,
+    releaseHash: isTyping ? debouncedReleaseHash : releaseHash,
+    signedHash: signedRelease?.hash ?? "",
+    ipfsApiUrls: isTyping ? debouncedIpfsApiUrls : ipfsApiUrls,
+    ipfsGatewayUrl: isTyping ? debouncedIpfsGatewayUrl : ipfsGatewayUrl,
+    account,
+    provider,
+  });
 
   // Set state based on URL parameters
   useEffect(() => {
@@ -109,6 +148,7 @@ export function Publishing() {
             developerAddress={developerAddress}
             signedRelease={signedRelease}
             setSignedRelease={setSignedRelease}
+            checks={checks}
             ipfsApiUrls={ipfsApiUrls}
             ipfsGatewayUrl={ipfsGatewayUrl}
           />
@@ -121,6 +161,7 @@ export function Publishing() {
             version={version}
             developerAddress={developerAddress}
             signedRelease={signedRelease}
+            checks={checks}
             publishReqStatus={publishReqStatus}
             setPublishReqStatus={setPublishReqStatus}
           />

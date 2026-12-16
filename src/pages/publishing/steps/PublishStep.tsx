@@ -1,6 +1,5 @@
-import React, { useEffect, useState } from "react";
+import React from "react";
 import {
-  PublishTx,
   PublishTxResult,
   ReleaseDetails,
   RequestStatus,
@@ -14,14 +13,11 @@ import Button from "components/Button";
 import CopyButton from "components/CopyButton";
 import ReleaseDetailsList from "components/ReleaseDetailsList";
 import ProposeToSafe from "pages/publishing/steps/ProposeToSafe";
-import { apmRepoIsAllowed } from "utils/apmRepoIsAllowed";
-import { buildPublishTx, executePublishTx } from "utils/executePublishTx";
+import { executePublishTx } from "utils/executePublishTx";
 import {
-  getPublishPermissionHolders,
-  PermissionHolder,
-} from "utils/getPublishPermissionHolders";
-import { isContractAccount } from "utils/isContractAccount";
-import { resolveDnpName } from "utils/resolveDnpName";
+  isSafePublisher,
+  PublishingChecks,
+} from "pages/publishing/publishingChecks";
 import {
   buildSafeTxBuilderBatch,
   downloadJsonFile,
@@ -29,35 +25,19 @@ import {
 } from "utils/safeTxBuilder";
 import { useWallet } from "wallet/useWallet";
 
-const SAFE_DETECTION_TIMEOUT_MS = 20000;
-
 interface PublishStepProps {
   setStepper: React.Dispatch<React.SetStateAction<number>>;
   dnpName: string;
   version: string;
   developerAddress: string;
   signedRelease: SignedRelease | undefined;
+  /** Run in the background by the page */
+  checks: PublishingChecks;
   publishReqStatus: RequestStatus<PublishTxResult>;
   setPublishReqStatus: React.Dispatch<
     React.SetStateAction<RequestStatus<PublishTxResult>>
   >;
 }
-
-/**
- * Whether a Safe (or another contract account) holds publish permission on the
- * repo, used to show the Safe specific options only when they are relevant.
- * - unknown: still checking
- * - error: could not list the holders (the RPC rejected the eth_getLogs query
- *   or it timed out). Only the connected account is checked then.
- */
-type SafeDetection =
-  | { status: "unknown" }
-  | {
-      status: "done";
-      holders: PermissionHolder[] | null;
-      devIsContract: boolean;
-    }
-  | { status: "error"; error: Error };
 
 export default function PublishStep({
   setStepper,
@@ -65,110 +45,30 @@ export default function PublishStep({
   version,
   developerAddress,
   signedRelease,
+  checks,
   publishReqStatus,
   setPublishReqStatus,
 }: PublishStepProps) {
   const { address: account, provider } = useWallet();
 
-  const [tx, setTx] = useState<RequestStatus<PublishTx>>({});
-  // Whether the connected account is a contract wallet (null while unknown)
-  const [isContract, setIsContract] = useState<boolean | null>(null);
-  // Whether the connected account can publish (null while unknown)
-  const [isAllowedAddress, setIsAllowedAddress] = useState<boolean | null>(
-    null,
-  );
-  const [permissionError, setPermissionError] = useState<Error | null>(null);
-  const [safeDetection, setSafeDetection] = useState<SafeDetection>({
-    status: "unknown",
-  });
+  // Publish transaction and the publish permission of the connected account,
+  // checked again when it changes
+  const { tx, safeDetection } = checks;
+  const {
+    isAllowed: isAllowedAddress,
+    isContract,
+    permissionError: accountPermissionError,
+    contractError,
+  } = checks.account;
+  const permissionError = accountPermissionError ?? contractError;
 
   const manifestHash = signedRelease?.hash ?? "";
-
-  // Build the publish transaction. It does not depend on the connected account
-  useEffect(() => {
-    if (!provider || !manifestHash) return;
-    let cancelled = false;
-    setTx({ loading: true });
-    buildPublishTx(
-      { dnpName, version, manifestHash, developerAddress },
-      provider,
-    )
-      .then((result) => !cancelled && setTx({ result }))
-      .catch((e) => {
-        console.error("Error building the publish transaction", e);
-        if (!cancelled) setTx({ error: e });
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [dnpName, version, manifestHash, developerAddress, provider]);
-
-  // Check publish permission of the connected account, again when it changes
-  useEffect(() => {
-    if (!account || !provider || !dnpName) return;
-    let cancelled = false;
-    setIsAllowedAddress(null);
-    setIsContract(null);
-    setPermissionError(null);
-    (async () => {
-      const [{ repoAddress }, accountIsContract] = await Promise.all([
-        resolveDnpName(dnpName, provider),
-        isContractAccount(account, provider),
-      ]);
-      const isAllowed = repoAddress
-        ? await apmRepoIsAllowed(repoAddress, account, provider)
-        : // Set it to true for new repos
-          true;
-      if (cancelled) return;
-      setIsContract(accountIsContract);
-      setIsAllowedAddress(isAllowed);
-    })().catch((e) => {
-      console.error("Error checking publish permission", e);
-      if (!cancelled) setPermissionError(e);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [account, dnpName, provider]);
-
-  // Detect if a Safe holds publish permission on the repo (or will, for a new
-  // repo whose developer address is a contract)
-  useEffect(() => {
-    if (!provider || !dnpName) return;
-    let cancelled = false;
-    setSafeDetection({ status: "unknown" });
-    (async () => {
-      const { repoAddress } = await resolveDnpName(dnpName, provider);
-      const holders = repoAddress
-        ? await withTimeout(
-            getPublishPermissionHolders(dnpName, repoAddress, provider),
-            SAFE_DETECTION_TIMEOUT_MS,
-          )
-        : null;
-      const devIsContract =
-        !repoAddress && developerAddress
-          ? await isContractAccount(developerAddress, provider)
-          : false;
-      if (!cancelled)
-        setSafeDetection({ status: "done", holders, devIsContract });
-    })().catch((e) => {
-      console.warn("Could not list the publish permission holders", e);
-      if (!cancelled) setSafeDetection({ status: "error", error: e });
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [dnpName, developerAddress, provider]);
 
   const holders =
     safeDetection.status === "done" ? safeDetection.holders : null;
   // A Safe is involved if the connected account is a contract, or if a
   // contract holds publish permission on the repo
-  const isSafeInvolved =
-    isContract === true ||
-    (safeDetection.status === "done" &&
-      (safeDetection.devIsContract ||
-        Boolean(safeDetection.holders?.some((holder) => holder.isContract))));
+  const isSafeInvolved = isContract === true || isSafePublisher(safeDetection);
 
   async function publish() {
     try {
@@ -400,23 +300,4 @@ export default function PublishStep({
       </Button>
     </BaseCard>
   );
-}
-
-function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const timeout = setTimeout(
-      () => reject(Error(`Timed out after ${ms / 1000}s`)),
-      ms,
-    );
-    promise.then(
-      (value) => {
-        clearTimeout(timeout);
-        resolve(value);
-      },
-      (e) => {
-        clearTimeout(timeout);
-        reject(e);
-      },
-    );
-  });
 }

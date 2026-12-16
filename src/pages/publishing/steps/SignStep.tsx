@@ -12,6 +12,11 @@ import {
   readPropagationApiKey,
   readPropagationUrl,
 } from "settings";
+import {
+  isEoaOnlyRepo,
+  PublishingChecks,
+  SignatureCheck,
+} from "pages/publishing/publishingChecks";
 import { isContractAccount } from "utils/isContractAccount";
 import { parseIpfsPath } from "utils/isIpfsHash";
 import {
@@ -23,7 +28,6 @@ import {
   findTrustedReleaseKey,
   getDnpNameSuffix,
   getReleaseSignatureInfo,
-  ReleaseSignatureInfo,
 } from "utils/releaseSignature";
 import { signRelease } from "utils/signRelease";
 import { replaceUrlQuery } from "utils/urlQuery";
@@ -39,6 +43,8 @@ interface SignStepProps {
   setSignedRelease: React.Dispatch<
     React.SetStateAction<SignedRelease | undefined>
   >;
+  /** Run in the background by the page */
+  checks: PublishingChecks;
   ipfsApiUrls: string;
   ipfsGatewayUrl: string;
 }
@@ -51,6 +57,7 @@ export default function SignStep({
   developerAddress,
   signedRelease,
   setSignedRelease,
+  checks,
   ipfsApiUrls,
   ipfsGatewayUrl,
 }: SignStepProps) {
@@ -67,18 +74,30 @@ export default function SignStep({
   // CID of the signed release, not prefixed by '/ipfs/'
   const signedCid = currentSigned ? parseIpfsPath(currentSigned.hash) : "";
 
-  // Whether the connected account is a contract wallet (null while unknown)
-  const [isContract, setIsContract] = useState<boolean | null>(null);
-  const [contractCheckError, setContractCheckError] = useState<Error | null>(
-    null,
-  );
+  // Contract wallets (a Safe) cannot sign releases
+  const { isContract, contractError: contractCheckError } = checks.account;
 
-  // Whether the release hash entered in the form is already signed
-  const [signatureCheck, setSignatureCheck] = useState<
-    RequestStatus<ReleaseSignatureInfo>
-  >({});
+  // Whether the release hash entered in the form is already signed. Loading
+  // until the check of this hash, not of one typed before it, is in
+  const signatureCheck: SignatureCheck =
+    checks.signatureCheck.releaseHash === releaseHash
+      ? checks.signatureCheck
+      : { releaseHash, loading: Boolean(releaseHash) };
 
   const [signReq, setSignReq] = useState<RequestStatus<string>>({});
+
+  // If only EOAs can publish on the repo, the release must be signed by one of
+  // them, as in the single wallet flow: block an account that cannot publish.
+  // If a Safe can publish, or the holders are unknown, anyone can sign and
+  // the release is published from another account
+  const { safeDetection } = checks;
+  const { isAllowed, permissionError } = checks.account;
+  const eoaOnlyRepo = isEoaOnlyRepo(safeDetection);
+  const isNotAllowed = eoaOnlyRepo && isAllowed === false;
+  const isCheckingPermission =
+    !permissionError &&
+    (isAllowed === null ||
+      (isAllowed === false && safeDetection.status === "unknown"));
 
   const [isPropagationWhitelisted, setIsPropagationWhitelisted] = useState<
     boolean | null
@@ -88,62 +107,23 @@ export default function SignStep({
   >("idle");
   const [propagationError, setPropagationError] = useState<string | null>(null);
 
-  // Contract wallets (a Safe) cannot sign releases: check the connected account
-  useEffect(() => {
-    let cancelled = false;
-    setIsContract(null);
-    setContractCheckError(null);
-    if (account && provider) {
-      isContractAccount(account, provider)
-        .then((result) => !cancelled && setIsContract(result))
-        .catch((e) => {
-          console.error("Error checking account code", e);
-          if (!cancelled) setContractCheckError(e);
-        });
-    }
-    return () => {
-      cancelled = true;
-    };
-  }, [account, provider]);
-
   // If the release hash in the form is already signed, skip signing
+  const alreadySignedBy =
+    signatureCheck.result?.signed && !currentSigned
+      ? signatureCheck.result.signer
+      : undefined;
   useEffect(() => {
-    if (currentSigned || !releaseHash) return;
-    let cancelled = false;
-    setSignatureCheck({ loading: true });
-    getReleaseSignatureInfo(
-      releaseHash,
-      parseIpfsUrls(ipfsApiUrls),
-      ipfsGatewayUrl,
-    )
-      .then((info) => {
-        if (cancelled) return;
-        setSignatureCheck({ result: info });
-        if (info.signed) {
-          const hash = `/ipfs/${parseIpfsPath(releaseHash)}`;
-          setSignedRelease({
-            sourceHash: releaseHash,
-            hash,
-            signer: info.signer,
-            alreadySigned: true,
-          });
-          replaceUrlQuery({
-            r: dnpName,
-            v: version,
-            h: hash,
-            d: developerAddress,
-          });
-        }
-      })
-      .catch((e) => {
-        console.error("Error checking if the release is signed", e);
-        if (!cancelled) setSignatureCheck({ error: e });
-      });
-    return () => {
-      cancelled = true;
-    };
+    if (!alreadySignedBy) return;
+    const hash = `/ipfs/${parseIpfsPath(releaseHash)}`;
+    setSignedRelease({
+      sourceHash: releaseHash,
+      hash,
+      signer: alreadySignedBy,
+      alreadySigned: true,
+    });
+    replaceUrlQuery({ r: dnpName, v: version, h: hash, d: developerAddress });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [releaseHash, ipfsApiUrls, ipfsGatewayUrl]);
+  }, [alreadySignedBy, releaseHash]);
 
   // Check propagation whitelist after release is signed
   useEffect(() => {
@@ -292,6 +272,14 @@ export default function SignStep({
     },
   ];
 
+  const notAllowedMessage = (
+    <div className="font-poppins text-error-red">
+      The address <span className="font-medium">{account + " "}</span>
+      is not allowed to publish in this repo. Change to an allowed account to
+      continue
+    </div>
+  );
+
   return (
     <BaseCard hasBack={() => setStepper((prevState) => prevState - 1)}>
       <Title title={"4. Sign"} />
@@ -301,6 +289,7 @@ export default function SignStep({
 
       {currentSigned ? (
         <>
+          {isNotAllowed && notAllowedMessage}
           <p className="text-center text-success-green">
             {currentSigned.alreadySigned
               ? "This release is already signed. Signing is skipped."
@@ -318,19 +307,22 @@ export default function SignStep({
             </p>
           )}
 
-          <div className="flex flex-col gap-2 rounded-xl border border-text-purple/20 p-3">
-            <p className="text-sm font-medium text-text-purple">
-              Publish from another account
-            </p>
-            <p className="text-xs text-gray-500">
-              The signed release hash is in this page's link. You can switch
-              wallets before publishing, or hand this link to whoever publishes.
-            </p>
-            <div className="flex flex-row items-center gap-2">
-              <p className="mb-0 truncate text-xs">{window.location.href}</p>
-              <CopyButton text={window.location.href}>Copy link</CopyButton>
+          {!eoaOnlyRepo && (
+            <div className="flex flex-col gap-2 rounded-xl border border-text-purple/20 p-3">
+              <p className="text-sm font-medium text-text-purple">
+                Publish from another account
+              </p>
+              <p className="text-xs text-gray-500">
+                The signed release hash is in this page's link. You can switch
+                wallets before publishing, or hand this link to whoever
+                publishes.
+              </p>
+              <div className="flex flex-row items-center gap-2">
+                <p className="mb-0 truncate text-xs">{window.location.href}</p>
+                <CopyButton text={window.location.href}>Copy link</CopyButton>
+              </div>
             </div>
-          </div>
+          )}
 
           {isPropagationWhitelisted &&
             !propagationApiKey &&
@@ -380,10 +372,14 @@ export default function SignStep({
                 <ErrorView error={contractCheckError} />
               </div>
             </div>
+          ) : isNotAllowed ? (
+            notAllowedMessage
           ) : signatureCheck.loading ? (
             <LoadingView
               steps={["Checking if the release is already signed"]}
             />
+          ) : isCheckingPermission ? (
+            <LoadingView steps={["Checking publish permission"]} />
           ) : (
             <p className="text-center text-success-green">
               The release is ready to be signed
@@ -413,14 +409,21 @@ export default function SignStep({
       )}
 
       {currentSigned ? (
-        <Button onClick={() => setStepper((prevState) => prevState + 1)}>
+        <Button
+          onClick={() => setStepper((prevState) => prevState + 1)}
+          disabled={isNotAllowed}
+        >
           {currentSigned.alreadySigned ? "Continue to publish" : "Next"}
         </Button>
       ) : (
         <Button
           onClick={doSignRelease}
           disabled={
-            signReq.loading || signatureCheck.loading || isContract !== false
+            signReq.loading ||
+            signatureCheck.loading ||
+            isContract !== false ||
+            isCheckingPermission ||
+            isNotAllowed
           }
         >
           Sign release
