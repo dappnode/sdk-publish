@@ -98,7 +98,7 @@ export async function signRelease(
   return newReleaseCid.toV0().toString();
 }
 
-interface IpfsDagPbValue {
+export interface IpfsDagPbValue {
   Data: Uint8Array;
   Links: {
     Hash: CID;
@@ -109,7 +109,7 @@ interface IpfsDagPbValue {
   }[];
 }
 
-interface IpfsDagGetResult<V> {
+export interface IpfsDagGetResult<V> {
   /**
    * The value or node that was fetched during the get operation
    */
@@ -133,7 +133,7 @@ interface IpfsDagGetResult<V> {
  * docker-compose.yml zdj7Wf2pYesVyvSbcTEwWVd8TFtTjv588FET9L7qgkP47kRkf
  * ```
  */
-function serializeIpfsDirectory(
+export function serializeIpfsDirectory(
   files: { name: string; cid: CID }[],
   opts: ReleaseSignature["cid"]
 ): string {
@@ -154,7 +154,7 @@ function serializeIpfsDirectory(
   );
 }
 
-interface ReleaseSignature {
+export interface ReleaseSignature {
   /** Version of the ReleaseSignature format */
   version: 1;
   /** Specs of the signed CIDs */
@@ -198,7 +198,7 @@ function cidToString(cid: CID, base: string): string {
   }
 }
 
-function dagGetToFiles(
+export function dagGetToFiles(
   content: IpfsDagGetResult<IpfsDagPbValue>
 ): { name: string; cid: CID }[] {
   return content.value.Links.map((link) => ({

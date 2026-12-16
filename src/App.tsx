@@ -36,16 +36,23 @@ export function App() {
     <Router basename="/sdk-publish">
       <div className="flex h-screen w-screen flex-col overflow-y-scroll bg-background-color">
         <Header />
-        {!isConnected ? (
-          <div className="flex flex-col items-center justify-center">
-            <ConnectWalletStep />
-          </div>
-        ) : (
-          <Routes>
-            <Route path="/" element={<Publishing />} />
-            <Route path="/ownership" element={<Ownership />} />
-          </Routes>
-        )}
+        <Routes>
+          {/* Publishing asks to connect a wallet itself, so that its state
+              survives switching wallets between signing and publishing */}
+          <Route path="/" element={<Publishing />} />
+          <Route
+            path="/ownership"
+            element={
+              isConnected ? (
+                <Ownership />
+              ) : (
+                <div className="flex flex-col items-center justify-center">
+                  <ConnectWalletStep />
+                </div>
+              )
+            }
+          />
+        </Routes>
       </div>
     </Router>
   );

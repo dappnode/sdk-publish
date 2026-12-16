@@ -1,13 +1,14 @@
 import React from "react";
-import { RepoAddresses, RequestStatus } from "types";
+import { PublishTxResult, RepoAddresses, RequestStatus } from "types";
 import BaseCard from "components/BaseCard";
 import Button from "components/Button";
 import Title from "components/Title";
 import Link from "components/Link";
+import { getSafeQueueUrl } from "utils/safeTxBuilder";
 
 interface ReleasePublishedProps {
   setStepper: React.Dispatch<React.SetStateAction<number>>;
-  publishReqStatus: RequestStatus<string>;
+  publishReqStatus: RequestStatus<PublishTxResult>;
   repoAddresses: RepoAddresses | undefined;
 }
 
@@ -16,24 +17,49 @@ export default function ReleasePublished({
   publishReqStatus,
   repoAddresses,
 }: ReleasePublishedProps) {
+  const result = publishReqStatus.result;
+
   return (
     <BaseCard>
       <Title title={"Release queued"} />
-      <p>
-        Your transaction has been queued successfully. It will be included in a
-        block as soon as the gas fee you set becomes competitive, so it may take
-        a while.
-      </p>
-      {publishReqStatus.result && (
-        <p>
-          Transaction hash:{" "}
-          <Link
-            href={`https://etherscan.io/tx/${publishReqStatus.result}`}
-            className="break-all font-medium"
-          >
-            {publishReqStatus.result}
-          </Link>
-        </p>
+      {result?.isSafeTxHash ? (
+        <>
+          <p className="font-medium">
+            Queued in Safe, waiting for confirmations
+          </p>
+          <p>
+            The release is published once the Safe owners confirm and execute
+            the transaction.
+          </p>
+          <p>
+            Safe transaction hash:{" "}
+            <span className="break-all font-medium">{result.hash}</span>
+          </p>
+          <p>
+            <Link href={getSafeQueueUrl(result.from)} className="font-medium">
+              Open the Safe transaction queue
+            </Link>
+          </p>
+        </>
+      ) : (
+        <>
+          <p>
+            Your transaction has been queued successfully. It will be included
+            in a block as soon as the gas fee you set becomes competitive, so it
+            may take a while.
+          </p>
+          {result && (
+            <p>
+              Transaction hash:{" "}
+              <Link
+                href={`https://etherscan.io/tx/${result.hash}`}
+                className="break-all font-medium"
+              >
+                {result.hash}
+              </Link>
+            </p>
+          )}
+        </>
       )}
 
       {repoAddresses?.registryAddress && (

@@ -6,6 +6,9 @@
   "dependencies": {
     "@reown/appkit": "^1.8.5",
     "@reown/appkit-adapter-ethers": "^1.8.5",
+    "@safe-global/api-kit": "^4.2.0",
+    "@safe-global/protocol-kit": "^7.2.0",
+    "@safe-global/types-kit": "^3.1.0",
     "bootstrap": "^5.3.3",
     "ethers": "^6.11.1",
     "ipfs-http-client": "^56.0.1",
@@ -29,6 +32,11 @@
   "eslintConfig": {
     "extends": "react-app"
   },
+  "jest": {
+    "moduleNameMapper": {
+      "^multiformats/(.*)$": "<rootDir>/node_modules/multiformats/cjs/src/$1.js"
+    }
+  },
   "browserslist": {
     "production": [
       ">0.2%",
@@ -42,6 +50,8 @@
     ]
   },
   "devDependencies": {
+    "@testing-library/react": "^14.3.1",
+    "@types/jest": "^27.5.2",
     "@types/lodash": "^4.14.202",
     "@types/node": "18.19.x",
     "@types/react": "18.3.3",
@@ -54,5 +64,9 @@
     "prettier-plugin-tailwindcss": "^0.5.14",
     "tailwindcss": "^3.4.3",
     "typescript": "^5.4.3"
+  },
+  "resolutions": {
+    "@safe-global/api-kit/viem": "2.48.0",
+    "@safe-global/protocol-kit/viem": "2.48.0"
   }
 }
