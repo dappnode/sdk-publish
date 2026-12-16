@@ -9,6 +9,7 @@ import {
 import SignStep from "./SignStep";
 import PublishStep from "./PublishStep";
 import ReleasePublished from "./ReleasePublished";
+import { usePublishingChecks } from "pages/publishing/publishingChecks";
 import { signRelease } from "utils/signRelease";
 import { getReleaseSignatureInfo } from "utils/releaseSignature";
 import { isContractAccount } from "utils/isContractAccount";
@@ -88,12 +89,32 @@ function connect(address: string) {
 }
 
 /** Steps 3 to 5 of Publishing, with the state Publishing keeps across them */
-function Flow({ releaseHash = RELEASE_HASH }: { releaseHash?: string }) {
-  const [stepper, setStepper] = useState(3);
+function Flow({
+  releaseHash = RELEASE_HASH,
+  initialStep = 3,
+}: {
+  releaseHash?: string;
+  initialStep?: number;
+}) {
+  const [stepper, setStepper] = useState(initialStep);
   const [signedRelease, setSignedRelease] = useState<SignedRelease>();
   const [publishReqStatus, setPublishReqStatus] = useState<
     RequestStatus<PublishTxResult>
   >({});
+  // Run in the background by Publishing
+  const checks = usePublishingChecks({
+    dnpName: DNP_NAME,
+    version: VERSION,
+    developerAddress: DEV_ADDRESS,
+    releaseHash,
+    signedHash: signedRelease?.hash ?? "",
+    ipfsApiUrls: "http://ipfs-api",
+    ipfsGatewayUrl: "http://ipfs-gateway",
+    account: mockWallet.address,
+    provider: mockWallet.provider as Parameters<
+      typeof usePublishingChecks
+    >[0]["provider"],
+  });
 
   switch (stepper) {
     case 3:
@@ -106,6 +127,7 @@ function Flow({ releaseHash = RELEASE_HASH }: { releaseHash?: string }) {
           developerAddress={DEV_ADDRESS}
           signedRelease={signedRelease}
           setSignedRelease={setSignedRelease}
+          checks={checks}
           ipfsApiUrls="http://ipfs-api"
           ipfsGatewayUrl="http://ipfs-gateway"
         />
@@ -118,6 +140,7 @@ function Flow({ releaseHash = RELEASE_HASH }: { releaseHash?: string }) {
           version={VERSION}
           developerAddress={DEV_ADDRESS}
           signedRelease={signedRelease}
+          checks={checks}
           publishReqStatus={publishReqStatus}
           setPublishReqStatus={setPublishReqStatus}
         />
@@ -131,7 +154,11 @@ function Flow({ releaseHash = RELEASE_HASH }: { releaseHash?: string }) {
         />
       );
     default:
-      return <div>Step {stepper}</div>;
+      return (
+        <button onClick={() => setStepper(3)}>
+          Step {stepper}: go to sign
+        </button>
+      );
   }
 }
 
@@ -154,6 +181,8 @@ async function click(name: string) {
 const TRUSTED_KEY_WARNING =
   /is not one of the DAppNode dappmanager's default trusted keys/;
 const SAFE_JSON_BUTTON = "Download Safe Transaction Builder JSON";
+const NOT_ALLOWED = /is not allowed to publish in this repo/;
+const PUBLISH_FROM_ANOTHER_ACCOUNT = "Publish from another account";
 
 // react-scripts runs jest with resetMocks: mock implementations are set here
 beforeEach(() => {
@@ -230,6 +259,8 @@ describe("sign and publish flow", () => {
     expect(query.get("r")).toBe(DNP_NAME);
     expect(query.get("v")).toBe(VERSION);
     expect(query.get("d")).toBe(DEV_ADDRESS);
+    // Only EOAs can publish, so the signer publishes, as before
+    expect(screen.queryByText(PUBLISH_FROM_ANOTHER_ACCOUNT)).toBeNull();
 
     await click("Next");
     expect(screen.getByText("5. Publish")).toBeTruthy();
@@ -266,15 +297,18 @@ describe("sign and publish flow", () => {
     expect(screen.queryByText(/Queued in Safe/)).toBeNull();
   });
 
-  it("(2) an EOA without permission signs; publish is only copy-transaction or after switching wallet", async () => {
+  it("(2) an EOA without permission signs for a Safe; publish is only copy-transaction or after switching wallet", async () => {
+    permissionHolders = [EOA_WITH_PERMISSION, SAFE];
     connect(EOA_WITHOUT_PERMISSION);
     const { rerender } = render(<Flow />);
     await flush();
 
-    // Signing is not gated by publish permission
+    // A Safe can publish: signing is not gated by publish permission
+    expect(screen.queryByText(NOT_ALLOWED)).toBeNull();
     expect(button("Sign release").disabled).toBe(false);
     await click("Sign release");
     expect(signRelease).toHaveBeenCalled();
+    expect(screen.getByText(PUBLISH_FROM_ANOTHER_ACCOUNT)).toBeTruthy();
     await click("Next");
 
     expect(
@@ -285,8 +319,6 @@ describe("sign and publish flow", () => {
     expect(screen.getByText(PUBLISH_TX.to)).toBeTruthy();
     expect(screen.getByText(PUBLISH_TX.data)).toBeTruthy();
     expect(button("Copy transaction")).toBeTruthy();
-    // The permission holders are EOAs: no Safe options
-    expect(screen.queryByText(SAFE_JSON_BUTTON)).toBeNull();
 
     // Disconnect and connect a Safe with permission: the signed hash is kept
     // and the permission is checked again for the new account
@@ -352,6 +384,62 @@ describe("sign and publish flow", () => {
 
     expect(button("Copy transaction")).toBeTruthy();
     expect(screen.queryByText(SAFE_JSON_BUTTON)).toBeNull();
+  });
+
+  it("refuses to sign with an account that cannot publish when only EOAs can publish", async () => {
+    connect(EOA_WITHOUT_PERMISSION);
+    render(<Flow />);
+    await flush();
+
+    expect(screen.getByText(NOT_ALLOWED)).toBeTruthy();
+    expect(screen.queryByText("The release is ready to be signed")).toBeNull();
+    expect(button("Sign release").disabled).toBe(true);
+    fireEvent.click(button("Sign release"));
+    await flush();
+    expect(signRelease).not.toHaveBeenCalled();
+  });
+
+  it("does not continue with an already signed release from an account that cannot publish when only EOAs can publish", async () => {
+    jest
+      .mocked(getReleaseSignatureInfo)
+      .mockResolvedValue({ signed: true, signer: TRUSTED_EOA });
+    connect(EOA_WITHOUT_PERMISSION);
+    render(<Flow releaseHash={`/ipfs/${SIGNED_CID}`} />);
+    await flush();
+
+    expect(screen.getByText(NOT_ALLOWED)).toBeTruthy();
+    expect(button("Continue to publish").disabled).toBe(true);
+  });
+
+  it("lets anyone sign for a new repo", async () => {
+    jest
+      .mocked(resolveDnpName)
+      .mockResolvedValue({ registryAddress: null, repoAddress: null });
+    connect(EOA_WITHOUT_PERMISSION);
+    render(<Flow />);
+    await flush();
+
+    expect(screen.queryByText(NOT_ALLOWED)).toBeNull();
+    expect(button("Sign release").disabled).toBe(false);
+  });
+
+  it("runs the checks in the background before the sign step opens", async () => {
+    connect(EOA_WITHOUT_PERMISSION);
+    render(<Flow initialStep={2} />);
+    await flush();
+
+    expect(getPublishPermissionHolders).toHaveBeenCalled();
+    expect(apmRepoIsAllowed).toHaveBeenCalled();
+    expect(getReleaseSignatureInfo).toHaveBeenCalledWith(
+      RELEASE_HASH,
+      ["http://ipfs-api"],
+      "http://ipfs-gateway",
+    );
+
+    // The sign step opens with the results, without waiting for them
+    fireEvent.click(button("Step 2: go to sign"));
+    expect(screen.getByText(NOT_ALLOWED)).toBeTruthy();
+    expect(screen.queryByText(/Checking/)).toBeNull();
   });
 
   it("(3) an already signed release hash skips signing and shows the signer", async () => {

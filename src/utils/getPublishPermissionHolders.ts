@@ -4,6 +4,7 @@ import dnpACL from "contracts/dnpACL.json";
 import { CREATE_VERSION_ROLE } from "params";
 import { apmRepoIsAllowed } from "./apmRepoIsAllowed";
 import { isContractAccount } from "./isContractAccount";
+import { withTimeout } from "./withTimeout";
 
 export interface PermissionHolder {
   address: string;
@@ -125,23 +126,4 @@ export async function getEntitiesFromBlockscout(
   return (body.result ?? []).flatMap(({ topics }) =>
     topics[1] ? [ethers.getAddress(ethers.dataSlice(topics[1], 12))] : [],
   );
-}
-
-function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const timeout = setTimeout(
-      () => reject(Error(`Timed out after ${ms / 1000}s`)),
-      ms,
-    );
-    promise.then(
-      (value) => {
-        clearTimeout(timeout);
-        resolve(value);
-      },
-      (e) => {
-        clearTimeout(timeout);
-        reject(e);
-      },
-    );
-  });
 }
